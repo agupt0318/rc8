@@ -244,3 +244,155 @@ impl Emitter {
         Err(Error::new(span, format!("unknown function '{name}'")))
     }
 }
+
+impl Emitter {
+    fn stmt(&mut self, s: &Stmt) -> Result<()> {
+        match s {
+            Stmt::Let(name, e, span) => {
+                self.expr(e)?;
+                if self.next_slot == u8::MAX {
+                    return Err(Error::new(*span, "too many locals (max 255)"));
+                }
+                let slot = self.next_slot;
+                self.next_slot += 1;
+                self.max_slot = self.max_slot.max(self.next_slot);
+                self.scopes.last_mut().unwrap().push((name.clone(), slot));
+                self.emit(op::SETL);
+                self.emit(slot);
+            }
+            Stmt::Assign(lhs, rhs) => match &lhs.kind {
+                ExprKind::Name(name) => {
+                    self.expr(rhs)?;
+                    if let Some(slot) = self.lookup_local(name) {
+                        self.emit(op::SETL);
+                        self.emit(slot);
+                    } else {
+                        let g = self.global(name, lhs.span)?;
+                        self.emit(op::SETG);
+                        self.emit16(g);
+                    }
+                }
+                ExprKind::Index(t, k) => {
+                    self.expr(t)?;
+                    self.expr(k)?;
+                    self.expr(rhs)?;
+                    self.emit(op::SETIDX);
+                }
+                _ => unreachable!("parser rejects other assign targets"),
+            },
+            Stmt::If(arms, els) => {
+                let mut end_sites = Vec::new();
+                for (i, (cond, body)) in arms.iter().enumerate() {
+                    self.expr(cond)?;
+                    let skip = self.jump(op::JMPF);
+                    self.block(body)?;
+                    let last_arm = i == arms.len() - 1 && els.is_none();
+                    if !last_arm {
+                        end_sites.push(self.jump(op::JMP));
+                    }
+                    self.patch(skip);
+                }
+                if let Some(body) = els {
+                    self.block(body)?;
+                }
+                for site in end_sites {
+                    self.patch(site);
+                }
+            }
+            Stmt::While(cond, body) => {
+                let top = self.code.len();
+                self.expr(cond)?;
+                let exit = self.jump(op::JMPF);
+                self.breaks.push(Vec::new());
+                self.block(body)?;
+                // backward jump to the loop head
+                let site = self.jump(op::JMP);
+                let off = top as i32 - (site as i32 + 2);
+                self.code[site] = (off & 0xff) as u8;
+                self.code[site + 1] = ((off >> 8) & 0xff) as u8;
+                self.patch(exit);
+                for b in self.breaks.pop().unwrap() {
+                    self.patch(b);
+                }
+            }
+            Stmt::Break(span) => {
+                if self.breaks.is_empty() {
+                    return Err(Error::new(*span, "break outside a loop"));
+                }
+                let site = self.jump(op::JMP);
+                self.breaks.last_mut().unwrap().push(site);
+            }
+            Stmt::Return(e, _) => {
+                match e {
+                    Some(e) => self.expr(e)?,
+                    None => self.emit(op::NIL),
+                }
+                self.emit(op::RET);
+            }
+            Stmt::Block(body) => self.block(body)?,
+            Stmt::Expr(e) => {
+                self.expr(e)?;
+                self.emit(op::POP); // every expression leaves one value
+            }
+        }
+        Ok(())
+    }
+
+    /// a lexical scope: locals declared inside free their slots on exit
+    fn block(&mut self, body: &[Stmt]) -> Result<()> {
+        self.scopes.push(Vec::new());
+        for s in body {
+            self.stmt(s)?;
+        }
+        let dropped = self.scopes.pop().unwrap();
+        self.next_slot -= dropped.len() as u8;
+        Ok(())
+    }
+
+    fn function(&mut self, f: &FnDecl) -> Result<FuncOut> {
+        let offset = self.code.len() as u32;
+        self.scopes.clear();
+        self.scopes.push(f.params.iter().enumerate()
+            .map(|(i, p)| (p.clone(), i as u8)).collect());
+        self.next_slot = f.params.len() as u8;
+        self.max_slot = self.next_slot;
+        self.block(&f.body)?;
+        self.emit(op::NIL); // falling off the end returns nil
+        self.emit(op::RET);
+        Ok(FuncOut { offset, nargs: f.params.len() as u8, nlocals: self.max_slot })
+    }
+
+    pub fn program(mut self, prog: &Program) -> Result<Output> {
+        // collect signatures first so call order never matters
+        for (i, f) in prog.fns.iter().enumerate() {
+            if self.fn_ids.contains_key(&f.name) {
+                return Err(Error::new(f.span, format!("function '{}' defined twice", f.name)));
+            }
+            if syscalls::lookup(&f.name).is_some() || f.name == "len" {
+                return Err(Error::new(f.span,
+                    format!("'{}' is a built-in and cannot be redefined", f.name)));
+            }
+            self.fn_ids.insert(f.name.clone(), (i as u16, f.params.len() as u8));
+        }
+        let mut funcs = Vec::new();
+        for f in prog.fns.iter() {
+            funcs.push(self.function(f)?);
+        }
+        let entry = |name: &str, want_args: u8| -> Result<i16> {
+            match prog.fns.iter().position(|f| f.name == name) {
+                Some(i) if prog.fns[i].params.len() as u8 == want_args => Ok(i as i16),
+                Some(i) => Err(Error::new(prog.fns[i].span,
+                    format!("{name}() must take no arguments"))),
+                None => Ok(-1),
+            }
+        };
+        Ok(Output {
+            code: self.code,
+            consts: self.consts,
+            funcs,
+            fn_init: entry("init", 0)?,
+            fn_update: entry("update", 0)?,
+            fn_draw: entry("draw", 0)?,
+        })
+    }
+}
