@@ -6,6 +6,8 @@ mod diag;
 mod lex;
 mod ast;
 mod parse;
+mod emit;
+mod syscalls;
 
 use std::process::ExitCode;
 
