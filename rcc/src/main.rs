@@ -47,7 +47,16 @@ fn main() -> ExitCode {
     }
 }
 
-fn compile(_src: &str) -> diag::Result<Vec<u8>> {
-    // pipeline lands over the next commits: lex -> parse -> emit -> pack
-    Err(diag::Error::new(diag::Span::new(0, 0), "compiler not wired up yet"))
+fn compile(src: &str) -> diag::Result<Vec<u8>> {
+    let cart = srccart::parse(src)?;
+    // sections shift the code; report errors in whole-file coordinates
+    let adjust = |mut e: diag::Error| {
+        e.span.start += cart.code_offset;
+        e.span.end += cart.code_offset;
+        e
+    };
+    let toks = lex::lex(&cart.code).map_err(adjust)?;
+    let prog = parse::Parser::new(toks).program().map_err(adjust)?;
+    let out = emit::Emitter::new().program(&prog).map_err(adjust)?;
+    Ok(cart::write(&out, cart.fps, &cart.vram))
 }
