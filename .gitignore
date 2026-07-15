@@ -1,0 +1,5 @@
+*.o
+*.rc8c
+vm/rc8
+rcc/target/
+.DS_Store
