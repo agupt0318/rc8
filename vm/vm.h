@@ -56,6 +56,7 @@ struct VM {
     uint8_t ram[RAM_SIZE];
     SyscallFn syscalls[64];
     void *host;               /* opaque, for syscall backends */
+    uint32_t frame;           /* ticks since boot; runtime advances it */
     char err[256];
     bool trapped;
     bool halted;   /* cart executed HALT: normal stop, not an error */
