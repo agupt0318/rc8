@@ -178,3 +178,135 @@ impl Parser {
         }
     }
 }
+
+impl Parser {
+    // --- statements ---
+
+    pub fn program(&mut self) -> Result<Program> {
+        let mut fns = Vec::new();
+        while self.peek() != &Tok::Eof {
+            fns.push(self.fn_decl()?);
+        }
+        Ok(Program { fns })
+    }
+
+    fn fn_decl(&mut self) -> Result<FnDecl> {
+        let span = self.span();
+        self.expect(&Tok::Fn, "'fn' (only function declarations at top level)")?;
+        let name = self.ident("function name")?;
+        self.expect(&Tok::LParen, "'(' after function name")?;
+        let mut params = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                params.push(self.ident("parameter name")?);
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+            self.expect(&Tok::RParen, "')' after parameters")?;
+        }
+        let body = self.block()?;
+        Ok(FnDecl { name, params, body, span: span.to(self.prev_span()) })
+    }
+
+    fn block(&mut self) -> Result<Vec<Stmt>> {
+        self.expect(&Tok::LBrace, "'{'")?;
+        let mut stmts = Vec::new();
+        while !self.eat(&Tok::RBrace) {
+            if self.peek() == &Tok::Eof {
+                return Err(Error::new(self.span(), "unexpected end of file inside block"));
+            }
+            stmts.push(self.stmt()?);
+        }
+        Ok(stmts)
+    }
+
+    fn stmt(&mut self) -> Result<Stmt> {
+        let span = self.span();
+        match self.peek() {
+            Tok::Let => {
+                self.advance();
+                let name = self.ident("variable name after 'let'")?;
+                self.expect(&Tok::Assign, "'=' in let declaration")?;
+                let e = self.expr()?;
+                self.expect(&Tok::Semi, "';'")?;
+                Ok(Stmt::Let(name, e, span))
+            }
+            Tok::If => {
+                self.advance();
+                let mut arms = Vec::new();
+                self.expect(&Tok::LParen, "'(' after if")?;
+                let cond = self.expr()?;
+                self.expect(&Tok::RParen, "')'")?;
+                arms.push((cond, self.block()?));
+                let mut els = None;
+                while self.eat(&Tok::Else) {
+                    if self.eat(&Tok::If) {
+                        self.expect(&Tok::LParen, "'(' after else if")?;
+                        let cond = self.expr()?;
+                        self.expect(&Tok::RParen, "')'")?;
+                        arms.push((cond, self.block()?));
+                    } else {
+                        els = Some(self.block()?);
+                        break;
+                    }
+                }
+                Ok(Stmt::If(arms, els))
+            }
+            Tok::While => {
+                self.advance();
+                self.expect(&Tok::LParen, "'(' after while")?;
+                let cond = self.expr()?;
+                self.expect(&Tok::RParen, "')'")?;
+                Ok(Stmt::While(cond, self.block()?))
+            }
+            Tok::For => {
+                // for (init; cond; step) { body }  desugars to
+                // { init; while (cond) { body; step; } }
+                self.advance();
+                self.expect(&Tok::LParen, "'(' after for")?;
+                let init = self.stmt()?; // let or assignment, eats its ';'
+                let cond = self.expr()?;
+                self.expect(&Tok::Semi, "';' after for condition")?;
+                let step = self.assign_stmt(true)?;
+                self.expect(&Tok::RParen, "')' after for clauses")?;
+                let mut body = self.block()?;
+                body.push(step);
+                Ok(Stmt::Block(vec![init, Stmt::While(cond, body)]))
+            }
+            Tok::Return => {
+                self.advance();
+                let e = if self.peek() == &Tok::Semi { None } else { Some(self.expr()?) };
+                self.expect(&Tok::Semi, "';' after return")?;
+                Ok(Stmt::Return(e, span))
+            }
+            Tok::Break => {
+                self.advance();
+                self.expect(&Tok::Semi, "';' after break")?;
+                Ok(Stmt::Break(span))
+            }
+            Tok::LBrace => Ok(Stmt::Block(self.block()?)),
+            _ => {
+                let s = self.assign_stmt(false)?;
+                self.expect(&Tok::Semi, "';'")?;
+                Ok(s)
+            }
+        }
+    }
+
+    /// assignment or bare expression; `no_semi` is the for-step position
+    fn assign_stmt(&mut self, no_semi: bool) -> Result<Stmt> {
+        let _ = no_semi;
+        let lhs = self.expr()?;
+        if self.eat(&Tok::Assign) {
+            match lhs.kind {
+                ExprKind::Name(_) | ExprKind::Index(_, _) => {}
+                _ => return Err(Error::new(lhs.span, "cannot assign to this expression")),
+            }
+            let rhs = self.expr()?;
+            Ok(Stmt::Assign(lhs, rhs))
+        } else {
+            Ok(Stmt::Expr(lhs))
+        }
+    }
+}
