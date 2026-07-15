@@ -44,23 +44,29 @@ static bool term_poll(Host *host, uint8_t *held) {
     return true;
 }
 
+static char *append(char *p, const char *s) {
+    size_t n = strlen(s);
+    memcpy(p, s, n);
+    return p + n;
+}
+
 static void term_present(Host *host, VM *vm) {
     Term *t = host->ud;
     char *p = t->fb;
-    p += sprintf(p, "\x1b[H");
+    p = append(p, "\x1b[H");
     int last_top = -1, last_bot = -1;
     for (int y = 0; y < SCREEN_H; y += 2) {
         for (int x = 0; x < SCREEN_W; x++) {
             int top = ppu_pget(vm, x, y), bot = ppu_pget(vm, x, y + 1);
             if (top != last_top || bot != last_bot) { /* only emit color changes */
                 const uint8_t *tc = ppu_palette[top], *bc = ppu_palette[bot];
-                p += sprintf(p, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm",
-                             tc[0], tc[1], tc[2], bc[0], bc[1], bc[2]);
+                p += snprintf(p, 64, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm",
+                              tc[0], tc[1], tc[2], bc[0], bc[1], bc[2]);
                 last_top = top; last_bot = bot;
             }
-            p += sprintf(p, "\xe2\x96\x80"); /* ▀ */
+            p = append(p, "\xe2\x96\x80"); /* ▀ */
         }
-        p += sprintf(p, "\x1b[0m\r\n");
+        p = append(p, "\x1b[0m\r\n");
         last_top = last_bot = -1;
     }
     fwrite(t->fb, 1, (size_t)(p - t->fb), stdout);

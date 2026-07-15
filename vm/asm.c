@@ -61,7 +61,7 @@ static bool parse_num(const char *s, int32_t *out, bool fixed) {
     }
     long v = strtol(s, &end, 0);
     if (*end || end == s) return false;
-    *out = fixed ? (int32_t)(v << 16) : (int32_t)v;
+    *out = fixed ? (int32_t)((uint32_t)v << 16) : (int32_t)v;
     return true;
 }
 
