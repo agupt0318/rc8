@@ -24,3 +24,5 @@ test: vm/rc8 rcc
 	./vm/rc8 run carts/m2.rc8c --frames 30
 	./rcc/target/release/rcc carts/hello.rc8 -o carts/hello.rc8c
 	./vm/rc8 run carts/hello.rc8c --frames 30
+	./rcc/target/release/rcc carts/apitest.rc8 -o carts/apitest.rc8c
+	./vm/rc8 run carts/apitest.rc8c --frames 1
