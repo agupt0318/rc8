@@ -1,0 +1,69 @@
+#include "ppu.h"
+#include <string.h>
+
+/* the fixed 16-color palette (PICO-8's, the genre standard) */
+const uint8_t ppu_palette[16][3] = {
+    {0x00,0x00,0x00}, {0x1d,0x2b,0x53}, {0x7e,0x25,0x53}, {0x00,0x87,0x51},
+    {0xab,0x52,0x36}, {0x5f,0x57,0x4f}, {0xc2,0xc3,0xc7}, {0xff,0xf1,0xe8},
+    {0xff,0x00,0x4d}, {0xff,0xa3,0x00}, {0xff,0xec,0x27}, {0x00,0xe4,0x36},
+    {0x29,0xad,0xff}, {0x83,0x76,0x9c}, {0xff,0x77,0xa8}, {0xff,0xcc,0xaa},
+};
+
+static int16_t rd16s(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
+
+/* 4bpp helpers: low nibble = left pixel, 64-byte row stride */
+static uint8_t nib_get(const uint8_t *base, int x, int y) {
+    uint8_t b = base[y * 64 + x / 2];
+    return (x & 1) ? (b >> 4) : (b & 0xf);
+}
+
+static void nib_set(uint8_t *base, int x, int y, uint8_t c) {
+    uint8_t *b = &base[y * 64 + x / 2];
+    if (x & 1) *b = (uint8_t)((*b & 0x0f) | (c << 4));
+    else       *b = (uint8_t)((*b & 0xf0) | (c & 0xf));
+}
+
+void ppu_reset(VM *vm) {
+    uint8_t *ds = vm->ram + MEM_DRAW;
+    memset(ds, 0, 128);
+    ds[DS_PEN] = 6;
+    ds[DS_CLIPW] = SCREEN_W;
+    ds[DS_CLIPH] = SCREEN_H;
+}
+
+/* pen color when the cart passed no explicit color */
+int ppu_pen(VM *vm, int c) {
+    if (c >= 0) {
+        vm->ram[MEM_DRAW + DS_PEN] = (uint8_t)(c & 0xf);
+        return c & 0xf;
+    }
+    return vm->ram[MEM_DRAW + DS_PEN];
+}
+
+void ppu_cls(VM *vm, int c) {
+    if (c < 0) c = 0;
+    memset(vm->ram + MEM_SCREEN, (c & 0xf) * 0x11, 0x2000);
+    vm->ram[MEM_DRAW + DS_CURX] = 0;
+    vm->ram[MEM_DRAW + DS_CURY] = 0;
+}
+
+/* camera-shifted, clip-checked screen write; the one true pixel path */
+void ppu_pset(VM *vm, int x, int y, int c) {
+    uint8_t *ds = vm->ram + MEM_DRAW;
+    x -= rd16s(ds + DS_CAMX);
+    y -= rd16s(ds + DS_CAMY);
+    if (x < ds[DS_CLIPX] || y < ds[DS_CLIPY]) return;
+    if (x >= ds[DS_CLIPX] + ds[DS_CLIPW] || y >= ds[DS_CLIPY] + ds[DS_CLIPH]) return;
+    if (x < 0 || x >= SCREEN_W || y < 0 || y >= SCREEN_H) return;
+    nib_set(vm->ram + MEM_SCREEN, x, y, (uint8_t)(c & 0xf));
+}
+
+int ppu_pget(VM *vm, int x, int y) {
+    if (x < 0 || x >= SCREEN_W || y < 0 || y >= SCREEN_H) return 0;
+    return nib_get(vm->ram + MEM_SCREEN, x, y);
+}
+
+uint8_t ppu_sprite_pixel(VM *vm, int n, int px, int py) {
+    int sx = (n % 16) * 8 + px, sy = (n / 16) * 8 + py;
+    return nib_get(vm->ram + MEM_SPRITES, sx, sy);
+}
