@@ -1,0 +1,54 @@
+; M0 smoke test: hand-authored bytecode exercising calls, loops,
+; fixed-point arithmetic, tables, and the debug syscall.
+.fps 30
+.const "hello from rc8 bytecode"
+.const 0.5
+
+.func square 1 1
+    GETL 0
+    GETL 0
+    MUL
+    RET
+
+.func main 0 1
+    PUSHK 0
+    SYSCALL 34 1        ; debug("hello from rc8 bytecode")
+    POP
+    PUSHI 7
+    CALL square 1
+    SYSCALL 34 1        ; debug(49)
+    POP
+    PUSHI 3
+    SETL 0
+loop:
+    GETL 0
+    SYSCALL 34 1        ; debug(3), debug(2), debug(1)
+    POP
+    GETL 0
+    PUSHI 1
+    SUB
+    SETL 0
+    GETL 0
+    PUSHI 0
+    GT
+    JMPT loop
+    NEWTABLE
+    SETL 0
+    GETL 0
+    PUSHI 0
+    PUSHK 1
+    PUSHI 5
+    ADD
+    SETIDX              ; t[0] = 5.5
+    GETL 0
+    PUSHI 0
+    GETIDX
+    SYSCALL 34 1        ; debug(5.5)
+    POP
+    GETL 0
+    LEN
+    SYSCALL 34 1        ; debug(1)
+    POP
+    HALT
+
+.entry init main
