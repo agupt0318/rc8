@@ -67,3 +67,46 @@ uint8_t ppu_sprite_pixel(VM *vm, int n, int px, int py) {
     int sx = (n % 16) * 8 + px, sy = (n / 16) * 8 + py;
     return nib_get(vm->ram + MEM_SPRITES, sx, sy);
 }
+
+void ppu_rect(VM *vm, int x0, int y0, int x1, int y1, int c, bool fill) {
+    if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
+            if (fill || x == x0 || x == x1 || y == y0 || y == y1)
+                ppu_pset(vm, x, y, c);
+}
+
+/* Bresenham, all octants */
+void ppu_line(VM *vm, int x0, int y0, int x1, int y1, int c) {
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
+    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        ppu_pset(vm, x0, y0, c);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+/* midpoint circle; fill draws horizontal spans between the arms */
+void ppu_circ(VM *vm, int cx, int cy, int r, int c, bool fill) {
+    if (r < 0) return;
+    int x = r, y = 0, err = 1 - r;
+    while (x >= y) {
+        if (fill) {
+            for (int i = cx - x; i <= cx + x; i++) { ppu_pset(vm, i, cy + y, c); ppu_pset(vm, i, cy - y, c); }
+            for (int i = cx - y; i <= cx + y; i++) { ppu_pset(vm, i, cy + x, c); ppu_pset(vm, i, cy - x, c); }
+        } else {
+            ppu_pset(vm, cx + x, cy + y, c); ppu_pset(vm, cx - x, cy + y, c);
+            ppu_pset(vm, cx + x, cy - y, c); ppu_pset(vm, cx - x, cy - y, c);
+            ppu_pset(vm, cx + y, cy + x, c); ppu_pset(vm, cx - y, cy + x, c);
+            ppu_pset(vm, cx + y, cy - x, c); ppu_pset(vm, cx - y, cy - x, c);
+        }
+        y++;
+        if (err < 0) err += 2 * y + 1;
+        else { x--; err += 2 * (y - x) + 1; }
+    }
+}
