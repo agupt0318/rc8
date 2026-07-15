@@ -110,3 +110,27 @@ void ppu_circ(VM *vm, int cx, int cy, int r, int c, bool fill) {
         else { x--; err += 2 * (y - x) + 1; }
     }
 }
+
+/* 8x8 sprite blit; color 0 is transparent, flips mirror the source read */
+void ppu_spr(VM *vm, int n, int x, int y, bool fliph, bool flipv) {
+    if (n < 0 || n > 255) return;
+    for (int py = 0; py < 8; py++) {
+        for (int px = 0; px < 8; px++) {
+            uint8_t c = ppu_sprite_pixel(vm, n, fliph ? 7 - px : px, flipv ? 7 - py : py);
+            if (c) ppu_pset(vm, x + px, y + py, c);
+        }
+    }
+}
+
+/* draw a cw x ch block of map cells starting at (cx,cy) to screen (sx,sy);
+ * tile 0 means empty, matching the genre convention */
+void ppu_map(VM *vm, int cx, int cy, int sx, int sy, int cw, int ch) {
+    for (int ty = 0; ty < ch; ty++) {
+        for (int tx = 0; tx < cw; tx++) {
+            int mx = cx + tx, my = cy + ty;
+            if (mx < 0 || mx >= MAP_W || my < 0 || my >= MAP_H) continue;
+            uint8_t tile = vm->ram[MEM_MAP + my * MAP_W + mx];
+            if (tile) ppu_spr(vm, tile, sx + tx * 8, sy + ty * 8, false, false);
+        }
+    }
+}
