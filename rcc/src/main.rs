@@ -3,6 +3,7 @@
 //! bytecode cartridges for the RVM.
 
 mod diag;
+mod lex;
 
 use std::process::ExitCode;
 
