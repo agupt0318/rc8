@@ -1,0 +1,60 @@
+; M2 demo: a circle you can move with the d-pad, drawn through the
+; full init/update/draw contract. Hand-authored bytecode -- the last
+; cart that has to be written this way before rcc exists.
+.fps 30
+.const "rc8"
+
+.func init 0 0
+    PUSHI 64
+    SETG 0          ; x
+    PUSHI 64
+    SETG 1          ; y
+    NIL
+    RET
+
+.func update 0 0
+    PUSHI 0
+    SYSCALL 15 1    ; btn(0) left
+    JMPF notleft
+    GETG 0
+    PUSHI 1
+    SUB
+    SETG 0
+notleft:
+    PUSHI 1
+    SYSCALL 15 1    ; btn(1) right
+    JMPF notright
+    GETG 0
+    PUSHI 1
+    ADD
+    SETG 0
+notright:
+    GETG 0
+    PUSHI 1
+    ADD
+    SETG 0          ; drift right so headless runs move too
+    NIL
+    RET
+
+.func draw 0 0
+    PUSHI 1
+    SYSCALL 0 1     ; cls(1)
+    POP
+    GETG 0
+    GETG 1
+    PUSHI 10
+    PUSHI 8
+    SYSCALL 7 4     ; circfill(x, y, 10, 8)
+    POP
+    PUSHK 0
+    PUSHI 2
+    PUSHI 2
+    PUSHI 7
+    SYSCALL 14 4    ; print("rc8", 2, 2, 7)
+    POP
+    NIL
+    RET
+
+.entry init init
+.entry update update
+.entry draw draw
