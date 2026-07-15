@@ -1,0 +1,78 @@
+__meta__
+fps 30
+__code__
+// snake -- d-pad steers, z restarts after game over
+
+fn cell(cx, cy) {
+  let c = {};
+  c.x = cx;
+  c.y = cy;
+  return c;
+}
+
+fn reset() {
+  snake = {cell(8, 8), cell(7, 8), cell(6, 8)};
+  dx = 1;
+  dy = 0;
+  food = cell(12, 8);
+  score = 0;
+  dead = false;
+  t = 0;
+}
+
+fn init() {
+  reset();
+}
+
+fn update() {
+  if (dead) {
+    if (btnp(4)) { reset(); }
+    return;
+  }
+  if (btnp(0) && dx != 1)  { dx = -1; dy = 0; }
+  if (btnp(1) && dx != -1) { dx = 1;  dy = 0; }
+  if (btnp(2) && dy != 1)  { dx = 0;  dy = -1; }
+  if (btnp(3) && dy != -1) { dx = 0;  dy = 1; }
+
+  t = t + 1;
+  if (t % 4 != 0) { return; }  // one move every 4 ticks
+
+  let head = cell((snake[0].x + dx + 16) % 16, (snake[0].y + dy + 16) % 16);
+
+  for (let i = 0; i < len(snake); i = i + 1) {
+    if (snake[i].x == head.x && snake[i].y == head.y) {
+      dead = true;
+      return;
+    }
+  }
+
+  if (head.x == food.x && head.y == food.y) {
+    score = score + 1;
+    snake[len(snake)] = cell(0, 0); // grow; the shift fills it in
+    food = cell(flr(rnd(16)), flr(rnd(16)));
+  }
+  let i = len(snake) - 1;
+  while (i > 0) {
+    snake[i] = snake[i - 1];
+    i = i - 1;
+  }
+  snake[0] = head;
+}
+
+fn draw() {
+  cls(0);
+  rectfill(food.x * 8 + 1, food.y * 8 + 1, food.x * 8 + 6, food.y * 8 + 6, 8);
+  for (let i = 0; i < len(snake); i = i + 1) {
+    let c = 3;
+    if (i == 0) { c = 11; }
+    rectfill(snake[i].x * 8, snake[i].y * 8, snake[i].x * 8 + 7, snake[i].y * 8 + 7, c);
+  }
+  print("score", 2, 1, 7);
+  print(score, 26, 1, 7);
+  if (dead) {
+    rectfill(28, 54, 100, 74, 0);
+    rect(28, 54, 100, 74, 8);
+    print("game over", 46, 58, 8);
+    print("z: restart", 44, 66, 7);
+  }
+}
