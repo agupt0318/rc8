@@ -134,3 +134,26 @@ void ppu_map(VM *vm, int cx, int cy, int sx, int sy, int cw, int ch) {
         }
     }
 }
+
+extern const uint16_t ppu_font[95];
+
+/* print with the built-in 3x5 font: 4px advance, 6px line height.
+ * x or y < 0 means "use the cursor"; the cursor tracks to the next line. */
+void ppu_print(VM *vm, const char *s, int x, int y, int c) {
+    uint8_t *ds = vm->ram + MEM_DRAW;
+    if (x < 0) x = ds[DS_CURX];
+    if (y < 0) y = ds[DS_CURY];
+    int col = ppu_pen(vm, c), cx = x;
+    for (; *s; s++) {
+        if (*s == '\n') { cx = x; y += 6; continue; }
+        if (*s < 32 || *s > 126) continue;
+        uint16_t bits = ppu_font[*s - 32];
+        for (int py = 0; py < 5; py++)
+            for (int px = 0; px < 3; px++)
+                if (bits & (1 << (py * 3 + px)))
+                    ppu_pset(vm, cx + px, y + py, col);
+        cx += 4;
+    }
+    ds[DS_CURX] = (uint8_t)x;
+    ds[DS_CURY] = (uint8_t)(y + 6);
+}
