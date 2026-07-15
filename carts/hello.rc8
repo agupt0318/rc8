@@ -1,0 +1,31 @@
+__meta__
+fps 60
+__code__
+// hello.rc8 -- move the sprite with the d-pad (or WASD)
+
+fn init() {
+  x = 60;
+  y = 60;
+}
+
+fn update() {
+  if (btn(0)) { x = x - 1; }
+  if (btn(1)) { x = x + 1; }
+  if (btn(2)) { y = y - 1; }
+  if (btn(3)) { y = y + 1; }
+}
+
+fn draw() {
+  cls(1);
+  spr(1, x, y);
+  print("hello, rc-8!", 40, 8, 7);
+}
+__sprites__
+0000000000888800
+0000000008888880
+0000000088788788
+0000000088888888
+0000000087888878
+0000000088777788
+0000000008888880
+0000000000888800
