@@ -4,6 +4,8 @@
 
 mod diag;
 mod lex;
+mod ast;
+mod parse;
 
 use std::process::ExitCode;
 
