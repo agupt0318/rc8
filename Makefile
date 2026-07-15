@@ -16,3 +16,5 @@ clean:
 test: vm/rc8
 	./vm/rc8 asm carts/m0.rvm carts/m0.rc8c
 	./vm/rc8 run carts/m0.rc8c
+	./vm/rc8 asm carts/m2.rvm carts/m2.rc8c
+	./vm/rc8 run carts/m2.rc8c --frames 30
