@@ -58,6 +58,7 @@ struct VM {
     void *host;               /* opaque, for syscall backends */
     char err[256];
     bool trapped;
+    bool halted;   /* cart executed HALT: normal stop, not an error */
 };
 
 void vm_init(VM *vm, const Cart *cart);

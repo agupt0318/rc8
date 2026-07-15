@@ -113,16 +113,90 @@ static Value run(VM *vm) {
         case OP_GT: COMPARE(>)
         case OP_GE: COMPARE(>=)
         case OP_NOT: push(vm, v_bool(!v_truthy(pop(vm)))); break;
-        default:
-            vm_trap(vm, "unimplemented opcode %02x at %04x", code[pc-1], pc - 1);
+        case OP_GETL: case OP_SETL: {
+            uint8_t op = code[pc-1], slot = RD8();
+            Frame *fr = &vm->frames[vm->fp - 1];
+            if (slot >= cart->funcs[fr->func].nlocals) { vm_trap(vm, "bad local slot %d", slot); break; }
+            if (op == OP_GETL) push(vm, vm->stack[fr->base + slot]);
+            else vm->stack[fr->base + slot] = pop(vm);
+            break;
         }
+        case OP_GETG: case OP_SETG: {
+            uint8_t op = code[pc-1];
+            uint16_t g = RD16();
+            if (g >= GLOBALS_MAX) { vm_trap(vm, "bad global #%d", g); break; }
+            if (op == OP_GETG) push(vm, vm->globals[g]);
+            else vm->globals[g] = pop(vm);
+            break;
+        }
+        case OP_JMP: { int16_t off = (int16_t)RD16(); pc += off; break; }
+        case OP_JMPF: case OP_JMPT: {
+            uint8_t op = code[pc-1];
+            int16_t off = (int16_t)RD16();
+            if (v_truthy(pop(vm)) == (op == OP_JMPT)) pc += off;
+            break;
+        }
+        case OP_CALL: {
+            uint16_t fidx = RD16();
+            uint8_t argc = RD8();
+            if (fidx >= cart->nfuncs) { vm_trap(vm, "bad function #%d", fidx); break; }
+            if (vm->fp >= FRAMES_MAX) { vm_trap(vm, "call stack overflow"); break; }
+            const FuncInfo *fi = &cart->funcs[fidx];
+            if (argc != fi->nargs) { vm_trap(vm, "function #%d wants %d args, got %d", fidx, fi->nargs, argc); break; }
+            int base = vm->sp - argc;
+            for (int i = argc; i < fi->nlocals && !vm->trapped; i++) push(vm, v_nil());
+            vm->frames[vm->fp++] = (Frame){fidx, pc, base};
+            pc = fi->offset;
+            break;
+        }
+        case OP_RET: {
+            Value r = pop(vm);
+            Frame *fr = &vm->frames[--vm->fp];
+            vm->sp = fr->base;
+            pc = fr->retpc;
+            if (vm->fp < entry_fp) return r; /* the frame vm_call created returned */
+            push(vm, r);
+            break;
+        }
+        case OP_NEWTABLE: push(vm, vm_newtable(vm)); break;
+        case OP_GETIDX: {
+            Value key = pop(vm);
+            Table *t = vm_table(vm, pop(vm));
+            if (t) push(vm, table_get(t, key));
+            break;
+        }
+        case OP_SETIDX: {
+            Value val = pop(vm), key = pop(vm);
+            Table *t = vm_table(vm, pop(vm));
+            if (t) table_set(vm, t, key, val);
+            break;
+        }
+        case OP_LEN: {
+            Table *t = vm_table(vm, pop(vm));
+            if (t) push(vm, v_int(t->alen));
+            break;
+        }
+        case OP_SYSCALL: {
+            uint8_t id = RD8(), argc = RD8();
+            if (id >= 64 || !vm->syscalls[id]) { vm_trap(vm, "bad syscall #%d", id); break; }
+            if (vm->sp < argc) { vm_trap(vm, "stack underflow in syscall"); break; }
+            Value r = vm->syscalls[id](vm, &vm->stack[vm->sp - argc], argc);
+            vm->sp -= argc;
+            push(vm, r);
+            break;
+        }
+        case OP_HALT: vm->halted = true; return v_nil();
+        default:
+            vm_trap(vm, "bad opcode %02x at %04x", code[pc-1], pc - 1);
+        }
+        if (vm->halted) return v_nil();
     }
-    (void)entry_fp;
     return v_nil();
 }
 
 bool vm_call(VM *vm, int func_idx, int argc, const Value *args, Value *ret) {
     if (vm->trapped) return false;
+    if (vm->halted) { if (ret) *ret = v_nil(); return true; }
     if (func_idx < 0 || func_idx >= vm->cart->nfuncs) {
         vm_trap(vm, "bad function index %d", func_idx);
         return false;
